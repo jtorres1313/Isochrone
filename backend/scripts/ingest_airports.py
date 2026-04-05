@@ -22,10 +22,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app.db.session import SessionLocal, engine
 from app.db.base import Base
+import app.models.poi  # noqa: F401 — registers POI model with Base metadata
 
-# FAA Airport Data (NASR Subscription — airports.csv is public domain)
-# This is the airports CSV from the FAA NASR 28-day cycle
-FAA_CSV_URL = "https://raw.githubusercontent.com/mborsetti/airportsdata/main/airportsdata/airports.csv"
+# OurAirports data — public domain, includes 'type' field (large_airport / medium_airport)
+FAA_CSV_URL = "https://davidmegginson.github.io/ourairports-data/airports.csv"
 
 # Fallback: a curated list of major US commercial airports if the download fails
 FALLBACK_AIRPORTS = [
@@ -114,21 +114,21 @@ def ingest_from_csv(db):
     reader = csv.DictReader(io.StringIO(response.text))
     count = 0
     for row in reader:
-        # Filter: US country, IATA code present (commercial service), large/medium airport
-        if row.get("country") != "US":
+        # OurAirports columns: iso_country, iata_code, type, latitude_deg, longitude_deg
+        if row.get("iso_country") != "US":
             continue
-        if not row.get("iata"):
+        if not row.get("iata_code", "").strip():
             continue
         if row.get("type") not in ("large_airport", "medium_airport"):
             continue
 
-        lat = float(row["lat_deg"])
-        lng = float(row["lon_deg"])
+        lat = float(row["latitude_deg"])
+        lng = float(row["longitude_deg"])
         name = row["name"]
 
         db.execute(
             text("""
-                INSERT INTO pois (name, category, geog, metadata_, source)
+                INSERT INTO pois (name, category, geog, metadata, source)
                 VALUES (
                     :name, 'airport',
                     ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography,
@@ -141,7 +141,7 @@ def ingest_from_csv(db):
                 "name": name,
                 "lat": lat,
                 "lng": lng,
-                "meta": f'{{"iata": "{row.get("iata", "")}", "type": "{row.get("type", "")}"}}'
+                "meta": f'{{"iata": "{row.get("iata_code", "")}", "type": "{row.get("type", "")}"}}'
             },
         )
         count += 1
