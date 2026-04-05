@@ -1,121 +1,102 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import heroImg from './assets/hero.png'
-import './App.css'
+import { useState } from "react";
+import { MapView } from "./components/Map/MapView";
+import { ConstraintPanel } from "./components/Sidebar/ConstraintPanel";
+import { ResultsPanel } from "./components/Sidebar/ResultsPanel";
+import { useAnalyzePoint } from "./hooks/useAnalyzePoint";
+import type { Category, DriveTimeConstraint } from "./types";
+import "./App.css";
 
-function App() {
-  const [count, setCount] = useState(0)
+const CATEGORIES: Category[] = ["airport", "hospital", "grocery", "city", "theater"];
 
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+const DEFAULT_CONSTRAINTS: Record<Category, DriveTimeConstraint> = {
+  airport: { min_minutes: 60, max_minutes: null },
+  hospital: { min_minutes: null, max_minutes: 60 },
+  grocery: { min_minutes: 30, max_minutes: null },
+  city: { min_minutes: 60, max_minutes: null },
+  theater: { min_minutes: null, max_minutes: null },
+};
 
-      <div className="ticks"></div>
+const DEFAULT_ENABLED: Record<Category, boolean> = {
+  airport: true,
+  hospital: true,
+  grocery: false,
+  city: true,
+  theater: false,
+};
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+interface ClickedPoint {
+  lat: number;
+  lng: number;
+  satisfies_all?: boolean;
 }
 
-export default App
+export default function App() {
+  const [enabled, setEnabled] = useState<Record<Category, boolean>>(DEFAULT_ENABLED);
+  const [constraints, setConstraints] = useState<Record<Category, DriveTimeConstraint>>(DEFAULT_CONSTRAINTS);
+  const [clickedPoint, setClickedPoint] = useState<ClickedPoint | null>(null);
+
+  const { data, loading, error, analyze } = useAnalyzePoint();
+
+  function handleToggle(category: Category) {
+    setEnabled((prev) => ({ ...prev, [category]: !prev[category] }));
+  }
+
+  function handleConstraintChange(category: Category, constraint: DriveTimeConstraint) {
+    setConstraints((prev) => ({ ...prev, [category]: constraint }));
+  }
+
+  async function handlePointClick(lat: number, lng: number) {
+    setClickedPoint({ lat, lng });
+
+    const activeConstraints = Object.fromEntries(
+      CATEGORIES.filter((c) => enabled[c]).map((c) => [c, constraints[c]])
+    ) as Partial<Record<Category, DriveTimeConstraint>>;
+
+    await analyze({ lat, lng, constraints: activeConstraints });
+  }
+
+  const displayPoint = data
+    ? { lat: data.lat, lng: data.lng, satisfies_all: data.satisfies_all }
+    : clickedPoint;
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="sidebar-header">
+          <h1>Remote Land Finder</h1>
+          <p>Click anywhere on the map to analyze a location.</p>
+        </div>
+
+        <div className="sidebar-body">
+          <ConstraintPanel
+            enabled={enabled}
+            constraints={constraints}
+            onToggle={handleToggle}
+            onConstraintChange={handleConstraintChange}
+          />
+
+          {error && <div className="error-banner">{error}</div>}
+
+          {(loading || data) && (
+            <div className="results-section">
+              <h2>Results</h2>
+              {loading ? (
+                <div className="loading-indicator">Analyzing...</div>
+              ) : data ? (
+                <ResultsPanel result={data} loading={loading} />
+              ) : null}
+            </div>
+          )}
+        </div>
+      </aside>
+
+      <main className="map-container">
+        <MapView
+          onPointClick={handlePointClick}
+          clickedPoint={displayPoint}
+          loading={loading}
+        />
+      </main>
+    </div>
+  );
+}
